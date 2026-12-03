@@ -44,11 +44,11 @@ def test_ensure_tasks_is_idempotent(store):
 
 def test_trash_rotates_and_counts_from_done_day(store):
     nxt = finish(store, first_open(store, "trash"), d(6))
-    assert (nxt.assignee, nxt.due) == ("artem", d(10))
+    assert (nxt.assignee, nxt.due) == ("artem", d(9))
     nxt = finish(store, nxt, d(9))
-    assert (nxt.assignee, nxt.due) == ("dima", d(13))
+    assert (nxt.assignee, nxt.due) == ("dima", d(12))
     nxt = finish(store, nxt, d(13))
-    assert (nxt.assignee, nxt.due) == ("nikita", d(17))
+    assert (nxt.assignee, nxt.due) == ("nikita", d(16))
 
 
 def test_late_trash_accrues_fines_once_per_day(store):

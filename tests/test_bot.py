@@ -145,7 +145,7 @@ def test_reminder_pings_assignee_and_only_they_can_mark_done(ctx):
     announce = ctx.bot.sent[-1].text
     assert "Никита</b> вынес мусор" in announce
     assert f"tg://user?id={IDS['artem']}" in announce
-    assert "до 09.11" in announce
+    assert "до 08.11" in announce
 
 
 def test_late_trash_is_fined_and_paid_with_neighbour_confirmation(ctx, monkeypatch):
@@ -210,7 +210,7 @@ def test_trash_taken_out_at_3am_counts_for_the_previous_day(ctx, monkeypatch):
     assert "Никита</b> вынес мусор." in ctx.bot.sent[-1].text
     assert "опоздание" not in ctx.bot.sent[-1].text
     assert bot.store.balance("nikita") == 0
-    assert "до 10.11" in ctx.bot.sent[-1].text  # следующий срок считается от 6.11
+    assert "до 09.11" in ctx.bot.sent[-1].text  # следующий срок считается от 6.11
 
 
 def test_new_day_and_its_fine_start_at_6am(ctx, monkeypatch):

@@ -45,8 +45,8 @@ def test_next_in_order_wraps_around():
 
 
 def test_trash_next_due_counts_from_done_day():
-    assert rules.next_due(TRASH, prev_due=d(5), done_on=d(7)) == d(11)
-    assert rules.next_due(TRASH, prev_due=d(5), done_on=d(4)) == d(8)
+    assert rules.next_due(TRASH, prev_due=d(5), done_on=d(7)) == d(10)
+    assert rules.next_due(TRASH, prev_due=d(5), done_on=d(4)) == d(7)
 
 
 def test_rugs_next_due_is_29th_of_next_month():

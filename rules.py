@@ -53,7 +53,7 @@ TRASH = Chore(
     order=("nikita", "artem", "dima"),
     first_due=date(2026, 11, 5),
     grace_days=1,
-    every_days=4,
+    every_days=3,
 )
 
 RUGS = Chore(
