@@ -429,3 +429,11 @@ def test_task_command_explains_mistakes(ctx):
     assert "Не вижу срок" in command(bot.cmd_task, "dima", ctx, text="/task@uborka_bot я купить пиво")[0].text
     assert "/start" in command(bot.cmd_task, "stranger", ctx, text="/task я купить пиво до 10.11")[0].text
     assert ctx.bot.sent == []
+
+
+def test_banter_is_off_by_default(ctx, monkeypatch):
+    for day in (1, 2, 3, 4):  # до первого мусора напоминать некому — раньше тут бы и шутил
+        set_day(monkeypatch, day)
+        assert asyncio.run(bot.cron(ctx.bot, evening=False)) == (0, False)
+        assert asyncio.run(bot.cron(ctx.bot, evening=True)) == (0, False)
+    assert ctx.bot.sent == []

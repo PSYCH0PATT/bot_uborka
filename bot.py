@@ -36,8 +36,10 @@ MORNING = time.fromisoformat(os.environ.get("MORNING", "10:00")).replace(tzinfo=
 EVENING = time.fromisoformat(os.environ.get("EVENING", "21:00")).replace(tzinfo=TZ)
 EARLY_CONFIRM_DAYS = 1  # мусор и коврики раньше чем за день до срока бот переспросит: вдруг ткнул случайно
 GROUPS = (ChatType.GROUP, ChatType.SUPERGROUP)
-BANTER_CHANCE = 0.2  # шанс подъебать кого-нибудь просто так при утреннем или вечернем кроне…
-BANTER_MIN_GAP_DAYS = 2  # …но не чаще раза в два дня: в среднем выходит пара раз в неделю
+# Подъёбы просто так выключены по просьбе квартиры. Включить обратно — поставить шанс, например 0.2:
+# столько выпадает при утреннем или вечернем кроне, и не чаще раза в BANTER_MIN_GAP_DAYS дня.
+BANTER_CHANCE = 0
+BANTER_MIN_GAP_DAYS = 2
 
 HELP = (
     "/status — чья очередь и кто сколько должен\n"
