@@ -295,6 +295,48 @@ class Store:
         self.ensure_tasks(today)
         return True
 
+    # --- «сделал», а сам не сделал ---
+
+    def _queue_moved_on(self, task: Task) -> bool:
+        """У мусора после него следующий уже сделал своё: очередь назад не перемотать."""
+        if task.custom or CHORES[task.chore].monthly_day:
+            return False
+        return any(t.done_on for t in self.tasks(task.chore) if t.id > task.id)
+
+    def recently_done(self, since: date) -> list[Task]:
+        """Отмеченные с этого дня, которые ещё можно вернуть кнопкой «не сделал». Свежие первыми."""
+        rows = self._exec(
+            "SELECT * FROM tasks WHERE done_on >= ? AND cancelled_on IS NULL ORDER BY done_on DESC, id DESC",
+            since.isoformat(),
+        )
+        return [t for t in map(_task, rows) if not self._queue_moved_on(t)]
+
+    def reopen(self, task_id: int, by: str, today: date) -> str:
+        """Сосед говорит, что «сделал» — пиздёж. ok / self (на себя не стучат) / open (и так не закрыто) / late.
+
+        Задача снова открыта с прежним сроком, штраф капает с того же дня, как будто кнопку не нажимали.
+        Мусор следующему выдают от дня выполнения, поэтому его задачу убираем: появится заново, когда этот
+        сделает. late — следующий по мусору своё уже сделал. Коврики идут по календарю, их очередь не трогаем.
+        """
+        with self._tx():
+            if self.pg:
+                self._exec("SELECT pg_advisory_xact_lock(?)", TASKS_LOCK)
+            task = self.task(task_id)
+            if task is None or task.done_on is None or task.cancelled_on:
+                return "open"
+            if task.assignee == by:
+                return "self"
+            if self._queue_moved_on(task):
+                return "late"
+            if not task.custom and not CHORES[task.chore].monthly_day:
+                for later in self.tasks(task.chore):
+                    if later.id > task.id:
+                        self._exec("DELETE FROM fines WHERE task_id = ?", later.id)
+                        self._exec("DELETE FROM tasks WHERE id = ?", later.id)
+            self._exec("UPDATE tasks SET done_on = NULL WHERE id = ?", task_id)
+        self._charge(task, today)
+        return "ok"
+
     # --- задачи из /task ---
 
     def create_task(self, title: str, assignee: str, due: date, grace: int, fine: int, created_by: str) -> Task:

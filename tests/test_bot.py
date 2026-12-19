@@ -437,3 +437,48 @@ def test_banter_is_off_by_default(ctx, monkeypatch):
         assert asyncio.run(bot.cron(ctx.bot, evening=False)) == (0, False)
         assert asyncio.run(bot.cron(ctx.bot, evening=True)) == (0, False)
     assert ctx.bot.sent == []
+
+
+def test_caught_lying_about_trash_gets_it_back_with_the_fine(ctx, monkeypatch):
+    bot.refresh()
+    trash = bot.store.next_task("trash")
+    press(bot.on_done, FakeQuery(f"done:{trash.id}", "nikita"), ctx)
+    done = ctx.bot.sent[-1]
+    liar = buttons(done.markup)["🤥 Пиздёж, не сделал"]
+
+    set_day(monkeypatch, 8)
+    q = FakeQuery(liar, "nikita", done.markup)
+    press(bot.on_undone, q, ctx)
+    assert "На себя не стучат" in q.answers[0]
+
+    q = FakeQuery(liar, "dima", done.markup)
+    press(bot.on_undone, q, ctx)
+    assert q.message.reply_markup is None
+    text = ctx.bot.sent[-1].text
+    assert text.startswith("🤥 <b>Никита</b> пиздабол ебаный. ")
+    assert "<b>Дима</b> вернул ему задачу. <b>Артём</b> пока свободен." in text
+    assert "Штраф уже 200 Kč и капает дальше, по 100 Kč в день." in text
+    assert f"tg://user?id={IDS['nikita']}" in text and "вынеси мусор, тогда счётчик встанет" in text
+    assert set(buttons(ctx.bot.sent[-1].markup)) == {"✅ Вынес мусор"}
+    assert asyncio.run(bot.send_reminders(ctx.bot, evening=False)) == 1  # и напоминания про него снова идут
+
+    q = FakeQuery(liar, "artem", done.markup)
+    press(bot.on_undone, q, ctx)
+    assert q.answers[0] == "Это и так не закрыто."
+
+
+def test_notdone_lists_what_was_marked_this_week(ctx, monkeypatch):
+    assert "ловить некого" in command(bot.cmd_notdone, "dima", ctx)[0].text
+    command(bot.cmd_task, "artem", ctx, text="/task я повесить полку до 07.11 штраф 0")
+    shelf = bot.store.open_tasks()[0]
+    press(bot.on_done, FakeQuery(f"done:{shelf.id}", "artem"), ctx)
+
+    reply = command(bot.cmd_notdone, "dima", ctx)[0]
+    button = buttons(reply.markup)["🤥 Артём не сделал «повесить полку»"]
+    press(bot.on_undone, FakeQuery(button, "dima", reply.markup), ctx)
+    text = ctx.bot.sent[-1].text
+    assert "Артём</b> пиздабол ебаный." in text and "пока свободен" not in text
+    assert "Штрафа нет, только позор." in text
+
+    set_day(monkeypatch, 20)
+    assert "ловить некого" in command(bot.cmd_notdone, "dima", ctx)[0].text

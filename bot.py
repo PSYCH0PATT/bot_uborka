@@ -4,7 +4,7 @@ import html
 import logging
 import os
 import random
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -35,6 +35,7 @@ TZ = ZoneInfo(os.environ.get("TZ_NAME", "Europe/Prague"))
 MORNING = time.fromisoformat(os.environ.get("MORNING", "10:00")).replace(tzinfo=TZ)
 EVENING = time.fromisoformat(os.environ.get("EVENING", "21:00")).replace(tzinfo=TZ)
 EARLY_CONFIRM_DAYS = 1  # мусор и коврики раньше чем за день до срока бот переспросит: вдруг ткнул случайно
+REOPEN_DAYS = 7  # сказать «не сделал, пиздит» можно в течение недели после отметки
 GROUPS = (ChatType.GROUP, ChatType.SUPERGROUP)
 # Подъёбы просто так выключены по просьбе квартиры. Включить обратно — поставить шанс, например 0.2:
 # столько выпадает при утреннем или вечернем кроне, и не чаще раза в BANTER_MIN_GAP_DAYS дня.
@@ -47,6 +48,7 @@ HELP = (
     "/fines — долги по штрафам\n"
     "/paid — «я заплатил штраф», сосед подтверждает\n"
     "/remind — прислать напоминания прямо сейчас\n"
+    "/notdone — кто-то нажал «сделал», а сам не сделал: вернуть ему задачу\n"
     "/task — поставить задачу со сроком и штрафом, например:\n"
     "/task Дима купить стулья до 30.11 штраф 200 льгота 2"
 )
@@ -333,7 +335,63 @@ async def on_done(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     nxt = None if task.custom else store.next_task(task.chore)
     if nxt:
         text += f"\n\nДальше: {who(nxt.assignee)}, {chore.task} {due_label(chore, nxt.due, t)}."
-    await announce(ctx.bot, q.message.chat_id, text)
+    liar = InlineKeyboardButton("🤥 Пиздёж, не сделал", callback_data=f"undone:{task.id}")
+    await announce(ctx.bot, q.message.chat_id, text, InlineKeyboardMarkup([[liar]]))
+
+
+# --- «сделал», а сам не сделал ---
+
+
+async def cmd_notdone(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Кнопки по всему, что отметили за неделю: жмёшь — задача возвращается вместе со штрафом."""
+    tasks = store.recently_done(today() - timedelta(days=REOPEN_DAYS))
+    if not tasks:
+        await update.effective_message.reply_text("За неделю никто ничего не отмечал, ловить некого.")
+        return
+    rows = [
+        [InlineKeyboardButton(f"🤥 {NAMES[t.assignee]} не {html.unescape(chore_of(t).done)}", callback_data=f"undone:{t.id}")]
+        for t in tasks
+    ]
+    await update.effective_message.reply_text(
+        "Кто нажал «сделал», а сам не сделал? Жми: задача вернётся к нему, и штраф пойдёт с прежнего срока.",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
+async def on_undone(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    q = update.callback_query
+    person = await whoami(q)
+    if person is None:
+        return
+    t = today()
+    task = store.task(int(q.data.split(":")[1]))
+    nxt = store.next_task(task.chore) if task and not task.custom else None
+    status = store.reopen(task.id, person, t) if task else "open"
+    if status == "self":
+        await q.answer("На себя не стучат. Если правда не сделал, пусть сосед нажмёт.", show_alert=True)
+        return
+    await q.edit_message_reply_markup(without_button(q.message.reply_markup, q.data))
+    if status == "open":
+        await q.answer("Это и так не закрыто.")
+        return
+    if status == "late":
+        await q.answer("Поздно: следующий по очереди своё уже сделал.", show_alert=True)
+        return
+    await q.answer("Вернул ему задачу.")
+    refresh()
+    task = store.task(task.id)
+    freed = nxt and nxt.id != task.id and store.task(nxt.id) is None  # у мусора очередь следующего снята
+    text = texts.lied(
+        chore_of(task),
+        name(task.assignee),
+        who(task.assignee),
+        name(person),
+        task.due,
+        t,
+        store.task_fine(task.id),
+        freed=name(nxt.assignee) if freed else None,
+    )
+    await announce(ctx.bot, q.message.chat_id, text, done_keyboard([task], with_names=False))
 
 
 async def send_reminders(api: Bot, evening: bool) -> int:
@@ -559,6 +617,7 @@ async def set_commands(app: Application) -> None:
             BotCommand("fines", "Долги по штрафам"),
             BotCommand("paid", "Я заплатил штраф"),
             BotCommand("remind", "Напомнить прямо сейчас"),
+            BotCommand("notdone", "Нажал «сделал», а сам не сделал"),
             BotCommand("task", "Поставить задачу со сроком и штрафом"),
             BotCommand("start", "Привязать чат и представиться"),
         ]
@@ -582,10 +641,12 @@ def build_app(token: str, polling: bool = True) -> Application:
     app.add_handler(CommandHandler("paid", cmd_paid))
     app.add_handler(CommandHandler("remind", cmd_remind))
     app.add_handler(CommandHandler("task", cmd_task))
+    app.add_handler(CommandHandler("notdone", cmd_notdone))
     app.add_handler(CallbackQueryHandler(on_register, pattern=r"^reg:"))
     app.add_handler(CallbackQueryHandler(on_move, pattern=r"^move$"))
     app.add_handler(CallbackQueryHandler(on_done, pattern=r"^done:"))
     app.add_handler(CallbackQueryHandler(on_cancel, pattern=r"^cancel:"))
+    app.add_handler(CallbackQueryHandler(on_undone, pattern=r"^undone:"))
     app.add_handler(CallbackQueryHandler(on_pay, pattern=r"^pay:"))
     app.add_handler(CallbackQueryHandler(on_buy, pattern=r"^buy:"))
     app.add_handler(CallbackQueryHandler(on_unbuy, pattern=r"^unbuy$"))

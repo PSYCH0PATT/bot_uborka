@@ -248,3 +248,46 @@ def test_old_database_gets_new_task_columns(tmp_path):
     assert store.task(task.id).title == "купить стулья"
     store.close()
     Store(str(path)).close()  # второй запуск ничего не ломает
+
+
+def test_trash_marked_done_but_not_done_goes_back_with_fines(store):
+    nikita = first_open(store, "trash")  # срок 5-го, 6-е без штрафа
+    assert finish(store, nikita, d(5)).assignee == "artem"
+    assert store.reopen(nikita.id, "nikita", d(8)) == "self"
+    assert store.reopen(nikita.id, "dima", d(8)) == "ok"
+    assert store.reopen(nikita.id, "artem", d(8)) == "open"
+    assert [(t.chore, t.assignee, t.due) for t in store.open_tasks()] == [
+        ("trash", "nikita", d(5)),  # очередь Артёма снята
+        ("rugs", "artem", d(29)),
+    ]
+    assert store.task_fine(nikita.id) == 200  # 7-е и 8-е, как будто кнопку не нажимали
+    store.ensure_tasks(d(8))
+    assert len(store.open_tasks()) == 2
+    nxt = finish(store, store.task(nikita.id), d(9))
+    assert store.balance("nikita") == 300
+    assert (nxt.assignee, nxt.due) == ("artem", d(12))
+
+
+def test_trash_cannot_go_back_once_the_next_one_did_theirs(store):
+    nikita = first_open(store, "trash")
+    artem = finish(store, nikita, d(5))
+    assert [t.id for t in store.recently_done(d(1))] == [nikita.id]
+    finish(store, artem, d(8))
+    assert [t.id for t in store.recently_done(d(1))] == [artem.id]
+    assert store.reopen(nikita.id, "dima", d(8)) == "late"
+    assert store.task(nikita.id).done_on == d(5)
+
+
+def test_rugs_and_custom_tasks_go_back_without_touching_the_calendar(store):
+    rugs = first_open(store, "rugs")
+    finish(store, rugs, d(8))  # заранее, следующий — Дима в декабре
+    assert store.reopen(rugs.id, "nikita", d(9)) == "ok"
+    assert [(t.assignee, t.due) for t in store.open_tasks() if t.chore == "rugs"] == [
+        ("artem", d(29)),
+        ("dima", d(29, 12)),
+    ]
+    task = store.create_task("купить стулья", "dima", d(10), grace=0, fine=150, created_by="nikita")
+    assert store.complete(task.id, d(9))
+    assert store.recently_done(d(9))[0].id == task.id
+    assert store.reopen(task.id, "artem", d(12)) == "ok"
+    assert store.task_fine(task.id) == 300

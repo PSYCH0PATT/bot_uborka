@@ -73,6 +73,28 @@ def done(chore: Chore, who: str, fine_total: int, *, other: str) -> str:
     return f"✅ {who} {chore.done}. {pick(phrases.DONE_OK, who=who, other=other)}"
 
 
+def lied(chore: Chore, liar: str, liar_link: str, judge: str, due: date, today: date, fined: int, freed: str | None) -> str:
+    """Нажал «сделал», а сам не сделал. liar_link — имя со ссылкой, чтобы пришло уведомление.
+
+    fined — сколько уже начислено по задаче, freed — чью следующую очередь сняли (у мусора).
+    """
+    joke = pick(phrases.LIED, who=liar, judge=judge, task=chore.task, do=chore.do, done=chore.done)
+    back = f"{judge} вернул ему задачу." + (f" {freed} пока свободен." if freed else "")
+    if chore.fine_per_day <= 0:
+        money = f"Штрафа нет, только позор. {liar_link}, {chore.do}."
+    elif fined:
+        money = (
+            f"Штраф уже {fined} {CURRENCY} и капает дальше, по {chore.fine_per_day} {CURRENCY} в день. "
+            f"{liar_link}, {chore.do}, тогда счётчик встанет."
+        )
+    else:
+        money = (
+            f"Срок: {due_label(chore, due, today)}. "
+            f"{liar_link}, {chore.do}, пока не пошёл штраф {chore.fine_per_day} {CURRENCY} в день."
+        )
+    return f"🤥 {liar} пиздабол ебаный. {joke}\n{back}\n{money}"
+
+
 def not_your_turn(owner: str) -> str:
     """Всплывашка: жмёт «сделал» на чужой задаче. Обычный текст, без HTML."""
     return pick(phrases.NOT_YOUR_TURN, owner=owner)
